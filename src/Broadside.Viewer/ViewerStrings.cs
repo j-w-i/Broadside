@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -219,8 +220,9 @@ public sealed class ViewerStrings : IViewerStrings
     {
         private static readonly ResourceManager Resources = new("Broadside.Viewer.ViewerStrings", typeof(ViewerStrings).Assembly);
 
-        // The last culture Loaded looked for, with what it found.
-        private static LoadedTable? _loaded;
+        // Each culture name Loaded looked for, with what it found. Keyed by name rather than holding only the last one: a regional name
+        // (zh-CN, zh-TW) misses first and then finds its script name (zh-Hans, zh-Hant), so a single entry would reload on every lookup.
+        private static readonly ConcurrentDictionary<string, Dictionary<string, string>?> LoadedTables = new(StringComparer.Ordinal);
 
         public static string? Lookup(string key, CultureInfo culture)
         {
@@ -297,16 +299,7 @@ public sealed class ViewerStrings : IViewerStrings
 
         // The strings of a satellite assembly that is already loaded, whatever the case of its culture's name. The browser's runtime
         // matches that name exactly, so it misses the zh-hans assembly for zh-Hans, and for zh-HANS as invariant globalization spells it.
-        private static Dictionary<string, string>? Loaded(string name)
-        {
-            LoadedTable? loaded = _loaded;
-            if (loaded is null || !string.Equals(loaded.Name, name, StringComparison.Ordinal))
-            {
-                _loaded = loaded = new LoadedTable(name, Load(name));
-            }
-
-            return loaded.Strings;
-        }
+        private static Dictionary<string, string>? Loaded(string name) => LoadedTables.GetOrAdd(name, Load);
 
         private static Dictionary<string, string>? Load(string name)
         {
@@ -346,8 +339,6 @@ public sealed class ViewerStrings : IViewerStrings
 
             return null;
         }
-
-        private sealed record LoadedTable(string Name, Dictionary<string, string>? Strings);
     }
 
     private static bool IsPseudo(CultureInfo culture)
